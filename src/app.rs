@@ -35,6 +35,7 @@ pub struct App {
     confirming_delete: Option<Connection>,
     scroll_offset: scrollable::AbsoluteOffset,
     scroll_viewport_height: f32,
+    initial_select_done: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -84,8 +85,20 @@ impl App {
                 if !snap.connections.is_empty() && self.selected >= snap.connections.len() {
                     self.selected = snap.connections.len() - 1;
                 }
+                // First snapshot only: start on the active connection so later
+                // refreshes never yank the selection away from the user.
+                if !self.initial_select_done && !snap.connections.is_empty() {
+                    self.initial_select_done = true;
+                    if let Some(i) = snap
+                        .connections
+                        .iter()
+                        .position(|c| c.state == ConnectionState::Active)
+                    {
+                        self.selected = i;
+                    }
+                }
                 self.snapshot = snap;
-                Task::none()
+                self.ensure_selected_visible()
             }
             Message::SnapshotReady(Err(err)) => {
                 self.status = Some(format!("error: {err}"));
@@ -584,14 +597,22 @@ fn connection_row<'a>(
     .padding([8, 12])
     .align_y(iced::Alignment::Center);
 
-    container(
-        button(inner)
-            .padding(0)
-            .on_press(Message::SelectIndex(index))
-            .style(move |theme: &Theme, status| row_button_style(theme, status, selected))
-            .width(Length::Fill),
-    )
-    .into()
+    // Selection = accent bar in the gutter, the background tint is hover-only.
+    // The bar is always laid out so text never shifts when selection moves.
+    let bar = container(Space::new())
+        .width(Length::Fixed(3.0))
+        .height(Length::Fill)
+        .style(move |theme: &Theme| container::Style {
+            background: selected.then(|| theme.extended_palette().primary.strong.color.into()),
+            ..container::Style::default()
+        });
+
+    button(row![bar, inner])
+        .padding(0)
+        .on_press(Message::SelectIndex(index))
+        .style(row_button_style)
+        .width(Length::Fill)
+        .into()
 }
 
 fn kind_label(k: VpnKind) -> &'static str {
@@ -632,22 +653,12 @@ fn icon_button_style(theme: &Theme, status: button::Status) -> button::Style {
     }
 }
 
-fn row_button_style(theme: &Theme, status: button::Status, selected: bool) -> button::Style {
+fn row_button_style(theme: &Theme, status: button::Status) -> button::Style {
     let palette = theme.extended_palette();
-    let base = if selected {
-        palette.background.weak.color
-    } else {
-        palette.background.base.color
-    };
     let bg = match status {
-        button::Status::Hovered | button::Status::Pressed => {
-            if selected {
-                palette.background.strong.color
-            } else {
-                palette.background.weak.color
-            }
-        }
-        _ => base,
+        button::Status::Hovered => palette.background.weak.color,
+        button::Status::Pressed => palette.background.strong.color,
+        _ => palette.background.base.color,
     };
     button::Style {
         background: Some(bg.into()),
