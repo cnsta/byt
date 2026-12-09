@@ -45,6 +45,7 @@ pub enum Message {
     SelectPrev,
     SelectNext,
     SelectIndex(usize),
+    RowClicked(usize),
     ActivateSelected,
     Disconnect,
     StartImport,
@@ -130,6 +131,9 @@ impl App {
                 }
                 self.ensure_selected_visible()
             }
+
+            Message::RowClicked(i) if i == self.selected => Task::done(Message::ActivateSelected),
+            Message::RowClicked(i) => Task::done(Message::SelectIndex(i)),
 
             Message::ActivateSelected => {
                 // The delete dialog owns Enter while it's open, regardless of
@@ -597,8 +601,6 @@ fn connection_row<'a>(
     .padding([8, 12])
     .align_y(iced::Alignment::Center);
 
-    // Selection = accent bar in the gutter, the background tint is hover-only.
-    // The bar is always laid out so text never shifts when selection moves.
     let bar = container(Space::new())
         .width(Length::Fixed(3.0))
         .height(Length::Fill)
@@ -609,7 +611,7 @@ fn connection_row<'a>(
 
     button(row![bar, inner])
         .padding(0)
-        .on_press(Message::SelectIndex(index))
+        .on_press(Message::RowClicked(index))
         .style(row_button_style)
         .width(Length::Fill)
         .into()
@@ -653,15 +655,10 @@ fn icon_button_style(theme: &Theme, status: button::Status) -> button::Style {
     }
 }
 
-fn row_button_style(theme: &Theme, status: button::Status) -> button::Style {
+fn row_button_style(theme: &Theme, _status: button::Status) -> button::Style {
     let palette = theme.extended_palette();
-    let bg = match status {
-        button::Status::Hovered => palette.background.weak.color,
-        button::Status::Pressed => palette.background.strong.color,
-        _ => palette.background.base.color,
-    };
     button::Style {
-        background: Some(bg.into()),
+        background: Some(palette.background.base.color.into()),
         text_color: palette.background.base.text,
         border: iced::Border::default(),
         ..button::Style::default()
